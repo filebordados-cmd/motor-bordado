@@ -1,4 +1,5 @@
 import os
+import math
 import tempfile
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -29,6 +30,9 @@ def encontrar_arquivo_letra(pasta_base, possiveis_nomes):
                 return os.path.join(root, nome)
     return None
 
+def distancia(x1, y1, x2, y2):
+    return math.hypot(x2 - x1, y2 - y1)
+
 @app.post("/gerar")
 def gerar_matriz(pedido: PedidoBordado):
     texto = pedido.texto.strip()
@@ -48,6 +52,9 @@ def gerar_matriz(pedido: PedidoBordado):
     espacamento = pedido.espacamento_mm * 10.0
 
     letras_encontradas = 0
+    ultimo_x = None
+    ultimo_y = None
+
     for letra in texto:
         if letra == " ":
             posicao_x_atual += 150.0 * escala
@@ -72,21 +79,44 @@ def gerar_matriz(pedido: PedidoBordado):
         deslocamento_x = posicao_x_atual - min_x
         padrao_letra.translate(deslocamento_x, 0)
 
-        primeiro_ponto_da_letra = True
-        for stitch in padrao_letra.stitches:
-            comando = stitch[2]
-            x, y = stitch[0], stitch[1]
+        # Filtra apenas os pontos válidos da letra (ignorando cortes e fim)
+        pontos_letra = [
+            (s[0], s[1], s[2]) for s in padrao_letra.stitches
+            if s[2] not in (pyembroidery.END, pyembroidery.TRIM)
+        ]
 
-            if comando in (pyembroidery.END, pyembroidery.TRIM):
-                continue
+        if not pontos_letra:
+            continue
 
-            if letras_encontradas > 0 and primeiro_ponto_da_letra:
-                padrao_final.add_stitch_absolute(pyembroidery.STITCH, x, y)
-                primeiro_ponto_da_letra = False
+        # Conector de Menor Distância (Closest Join) a partir da segunda letra
+        if letras_encontradas > 0 and ultimo_x is not None:
+            # Encontra o índice do ponto desta letra que está mais perto de onde a anterior terminou
+            melhor_indice = 0
+            menor_dist = float("inf")
+            for idx, (px, py, cmd) in enumerate(pontos_letra):
+                if cmd == pyembroidery.STITCH:
+                    d = distancia(ultimo_x, ultimo_y, px, py)
+                    if d < menor_dist:
+                        menor_dist = d
+                        melhor_indice = idx
+
+            # Faz uma ponte curta e direta até esse ponto mais próximo e costura a letra
+            alvo_x, alvo_y, _ = pontos_letra[melhor_indice]
+            padrao_final.add_stitch_absolute(pyembroidery.STITCH, alvo_x, alvo_y)
+
+            # Reorganiza o ciclo ou vai até o início para manter a densidade do ponto cheio intacta
+            if melhor_indice > 0:
+                # Caminha pela borda mais curta até o início natural da letra sem cruzar por cima
+                caminho_ida = pontos_letra[:melhor_indice]
+                for px, py, _ in reversed(caminho_ida[::3]):
+                    padrao_final.add_stitch_absolute(pyembroidery.STITCH, px, py)
+
+        for idx, (px, py, cmd) in enumerate(pontos_letra):
+            if letras_encontradas > 0 and idx == 0:
+                padrao_final.add_stitch_absolute(pyembroidery.STITCH, px, py)
             else:
-                padrao_final.add_stitch_absolute(comando, x, y)
-                if comando == pyembroidery.STITCH:
-                    primeiro_ponto_da_letra = False
+                padrao_final.add_stitch_absolute(cmd, px, py)
+            ultimo_x, ultimo_y = px, py
 
         posicao_x_atual += largura_letra + espacamento
         letras_encontradas += 1
