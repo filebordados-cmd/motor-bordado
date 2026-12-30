@@ -31,19 +31,11 @@ def gerar_matriz(pedido: PedidoBordado):
     pasta_raiz = os.path.dirname(__file__)
     tamanho = pedido.tamanho.upper() if pedido.tamanho.upper() in ["P", "M", "G"] else "M"
     
-    pasta_tamanho = os.path.join(pasta_raiz, "fontes", pedido.fonte, tamanho)
-    pasta_media = os.path.join(pasta_raiz, "fontes", pedido.fonte, "M")
+    # Busca direto dentro da pasta da fonte (ex: classica)
+    pasta_fonte = os.path.join(pasta_raiz, pedido.fonte)
+    pasta_busca = pasta_fonte if os.path.exists(pasta_fonte) else pasta_raiz
 
-    escala = 1.0
-    if not os.path.exists(pasta_tamanho):
-        if os.path.exists(pasta_media):
-            pasta_busca = pasta_media
-            escala = 0.65 if tamanho == "P" else (1.35 if tamanho == "G" else 1.0)
-        else:
-            pasta_busca = pasta_raiz
-            escala = 0.65 if tamanho == "P" else (1.35 if tamanho == "G" else 1.0)
-    else:
-        pasta_busca = pasta_tamanho
+    escala = 0.65 if tamanho == "P" else (1.35 if tamanho == "G" else 1.0)
 
     padrao_final = pyembroidery.EmbPattern()
     posicao_x_atual = 0.0
@@ -55,10 +47,11 @@ def gerar_matriz(pedido: PedidoBordado):
             posicao_x_atual += 150.0 * escala
             continue
 
+        # Reconhece M_A.DST para maiúsculas e min_a.DST para minúsculas
         if letra.isupper():
-            possiveis_nomes = [f"M_{letra}.dst", f"M_{letra}.DST", f"{letra}.DST", f"{letra}.dst"]
+            possiveis_nomes = [f"M_{letra}.DST", f"M_{letra}.dst", f"{letra}.DST", f"{letra}.dst"]
         else:
-            possiveis_nomes = [f"m_{letra}.dst", f"m_{letra}.DST", f"{letra.upper()}{letra.lower()}.DST", f"{letra}.DST", f"{letra}.dst"]
+            possiveis_nomes = [f"min_{letra}.DST", f"min_{letra}.dst", f"m_{letra}.DST", f"m_{letra}.dst"]
 
         caminho_letra = None
         for nome in possiveis_nomes:
@@ -85,11 +78,11 @@ def gerar_matriz(pedido: PedidoBordado):
             comando = stitch[2]
             x, y = stitch[0], stitch[1]
 
-            # Ignora comandos de fim e cortes de linha (TRIM) no meio da palavra
+            # Remove cortes de linha (TRIM) no meio da palavra
             if comando in (pyembroidery.END, pyembroidery.TRIM):
                 continue
 
-            # Na transição entre letras, transforma salto em ponto direto para a máquina não cortar a linha
+            # Liga o fim de uma letra direto no início da próxima sem corte
             if letras_encontradas > 0 and primeiro_ponto_da_letra:
                 padrao_final.add_stitch_absolute(pyembroidery.STITCH, x, y)
                 primeiro_ponto_da_letra = False
@@ -117,6 +110,6 @@ def gerar_matriz(pedido: PedidoBordado):
 
     return FileResponse(
         path=temp_file.name,
-        filename=f"{texto.lower()}_{tamanho.lower()}.{extensao}",
+        filename=f"{texto}_{tamanho.lower()}.{extensao}",
         media_type="application/octet-stream"
     )
