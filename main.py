@@ -23,11 +23,11 @@ class PedidoBordado(BaseModel):
 
 @app.post("/gerar")
 def gerar_matriz(pedido: PedidoBordado):
-    texto = pedido.texto.strip().upper()
+    texto = pedido.texto.strip()
     if not texto:
         raise HTTPException(status_code=400, detail="Texto vazio")
 
-    pasta_fonte = os.path.join(os.path.dirname(__file__), "fonte_piloto")
+    pasta_raiz = os.path.dirname(__file__)
     padrao_final = pyembroidery.EmbPattern()
     posicao_x_atual = 0.0
     espacamento = pedido.espacamento_mm * 10.0
@@ -38,8 +38,20 @@ def gerar_matriz(pedido: PedidoBordado):
             posicao_x_atual += 150.0
             continue
 
-        caminho_letra = os.path.join(pasta_fonte, f"{letra}.dst")
-        if not os.path.exists(caminho_letra):
+        # Procura o nome exato do seu arquivo (ex: A.DST para maiúscula ou Aa.DST para minúscula)
+        if letra.isupper():
+            possiveis_nomes = [f"{letra}.DST", f"{letra}.dst"]
+        else:
+            possiveis_nomes = [f"{letra.upper()}{letra.lower()}.DST", f"{letra}.DST", f"{letra}.dst"]
+
+        caminho_letra = None
+        for nome in possiveis_nomes:
+            caminho_teste = os.path.join(pasta_raiz, nome)
+            if os.path.exists(caminho_teste):
+                caminho_letra = caminho_teste
+                break
+
+        if not caminho_letra:
             continue
 
         padrao_letra = pyembroidery.read(caminho_letra)
@@ -49,6 +61,7 @@ def gerar_matriz(pedido: PedidoBordado):
         deslocamento_x = posicao_x_atual - min_x
         padrao_letra.translate(deslocamento_x, 0)
 
+        # Sem corte de linha: apenas salto/ponto corrido entre letras
         for stitch in padrao_letra.stitches:
             if stitch[2] != pyembroidery.END:
                 padrao_final.add_stitch_absolute(stitch[2], stitch[0], stitch[1])
