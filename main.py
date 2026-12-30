@@ -51,7 +51,6 @@ def gerar_matriz(pedido: PedidoBordado):
     posicao_x_atual = 0.0
     espacamento = pedido.espacamento_mm * 10.0
 
-    # Letras minúsculas com descendente (perninha abaixo da linha de base)
     letras_descendentes = set("gjpqyç")
 
     letras_encontradas = 0
@@ -80,11 +79,9 @@ def gerar_matriz(pedido: PedidoBordado):
         largura_letra = max_x - min_x
         altura_letra = max_y - min_y
 
-        # Auto-nivelamento pela base: apoia o fundo (max_y no pyembroidery) exatamente em Y=0
         deslocamento_x = posicao_x_atual - min_x
         deslocamento_y = -max_y
 
-        # Se for letra com descendente (g, j, p, q, y, ç), desce 28% da altura abaixo da linha
         if letra in letras_descendentes:
             deslocamento_y += altura_letra * 0.28
 
@@ -98,8 +95,13 @@ def gerar_matriz(pedido: PedidoBordado):
         if not pontos_letra:
             continue
 
-        # Conector de Menor Distância (Closest Join)
-        if letras_encontradas > 0 and ultimo_x is not None:
+        # Verifica se a letra é um ciclo fechado (ex: 'o', 'O', '0' onde início e fim se encostam)
+        inicio_x, inicio_y, _ = pontos_letra[0]
+        fim_x, fim_y, _ = pontos_letra[-1]
+        eh_ciclo_fechado = distancia(inicio_x, inicio_y, fim_x, fim_y) < 15.0  # menor que 1,5 mm
+
+        # Se for ciclo fechado, gira o ponto de entrada para o ponto mais próximo da letra anterior sem gastar pontos
+        if letras_encontradas > 0 and ultimo_x is not None and eh_ciclo_fechado:
             melhor_indice = 0
             menor_dist = float("inf")
             for idx, (px, py, cmd) in enumerate(pontos_letra):
@@ -108,15 +110,9 @@ def gerar_matriz(pedido: PedidoBordado):
                     if d < menor_dist:
                         menor_dist = d
                         melhor_indice = idx
+            pontos_letra = pontos_letra[melhor_indice:] + pontos_letra[:melhor_indice]
 
-            alvo_x, alvo_y, _ = pontos_letra[melhor_indice]
-            padrao_final.add_stitch_absolute(pyembroidery.STITCH, alvo_x, alvo_y)
-
-            if melhor_indice > 0:
-                caminho_ida = pontos_letra[:melhor_indice]
-                for px, py, _ in reversed(caminho_ida[::3]):
-                    padrao_final.add_stitch_absolute(pyembroidery.STITCH, px, py)
-
+        # Costura a letra direto, fazendo apenas 1 ligação limpa sem pontos de ida e volta
         for idx, (px, py, cmd) in enumerate(pontos_letra):
             if letras_encontradas > 0 and idx == 0:
                 padrao_final.add_stitch_absolute(pyembroidery.STITCH, px, py)
