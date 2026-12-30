@@ -22,6 +22,13 @@ class PedidoBordado(BaseModel):
     espacamento_mm: float = 2.5
     formato: str = "pes"
 
+def encontrar_arquivo_letra(pasta_base, possiveis_nomes):
+    for root, dirs, files in os.walk(pasta_base):
+        for nome in possiveis_nomes:
+            if nome in files:
+                return os.path.join(root, nome)
+    return None
+
 @app.post("/gerar")
 def gerar_matriz(pedido: PedidoBordado):
     texto = pedido.texto.strip()
@@ -31,7 +38,6 @@ def gerar_matriz(pedido: PedidoBordado):
     pasta_raiz = os.path.dirname(__file__)
     tamanho = pedido.tamanho.upper() if pedido.tamanho.upper() in ["P", "M", "G"] else "M"
     
-    # Busca direto dentro da pasta da fonte (ex: classica)
     pasta_fonte = os.path.join(pasta_raiz, pedido.fonte)
     pasta_busca = pasta_fonte if os.path.exists(pasta_fonte) else pasta_raiz
 
@@ -47,19 +53,12 @@ def gerar_matriz(pedido: PedidoBordado):
             posicao_x_atual += 150.0 * escala
             continue
 
-        # Reconhece M_A.DST para maiúsculas e min_a.DST para minúsculas
         if letra.isupper():
             possiveis_nomes = [f"M_{letra}.DST", f"M_{letra}.dst", f"{letra}.DST", f"{letra}.dst"]
         else:
             possiveis_nomes = [f"min_{letra}.DST", f"min_{letra}.dst", f"m_{letra}.DST", f"m_{letra}.dst"]
 
-        caminho_letra = None
-        for nome in possiveis_nomes:
-            caminho_teste = os.path.join(pasta_busca, nome)
-            if os.path.exists(caminho_teste):
-                caminho_letra = caminho_teste
-                break
-
+        caminho_letra = encontrar_arquivo_letra(pasta_busca, possiveis_nomes)
         if not caminho_letra:
             continue
 
@@ -78,11 +77,9 @@ def gerar_matriz(pedido: PedidoBordado):
             comando = stitch[2]
             x, y = stitch[0], stitch[1]
 
-            # Remove cortes de linha (TRIM) no meio da palavra
             if comando in (pyembroidery.END, pyembroidery.TRIM):
                 continue
 
-            # Liga o fim de uma letra direto no início da próxima sem corte
             if letras_encontradas > 0 and primeiro_ponto_da_letra:
                 padrao_final.add_stitch_absolute(pyembroidery.STITCH, x, y)
                 primeiro_ponto_da_letra = False
