@@ -22,6 +22,7 @@ class PedidoBordado(BaseModel):
     tamanho: str = "M"
     espacamento_mm: float = 2.5
     formato: str = "pes"
+    rotacao: int = 0  # 0 (Horizontal) ou 90 (Vertical)
 
 def encontrar_arquivo_letra(pasta_base, possiveis_nomes):
     for root, dirs, files in os.walk(pasta_base):
@@ -95,12 +96,10 @@ def gerar_matriz(pedido: PedidoBordado):
         if not pontos_letra:
             continue
 
-        # Verifica se a letra é um ciclo fechado (ex: 'o', 'O', '0' onde início e fim se encostam)
         inicio_x, inicio_y, _ = pontos_letra[0]
         fim_x, fim_y, _ = pontos_letra[-1]
-        eh_ciclo_fechado = distancia(inicio_x, inicio_y, fim_x, fim_y) < 15.0  # menor que 1,5 mm
+        eh_ciclo_fechado = distancia(inicio_x, inicio_y, fim_x, fim_y) < 15.0
 
-        # Se for ciclo fechado, gira o ponto de entrada para o ponto mais próximo da letra anterior sem gastar pontos
         if letras_encontradas > 0 and ultimo_x is not None and eh_ciclo_fechado:
             melhor_indice = 0
             menor_dist = float("inf")
@@ -112,7 +111,6 @@ def gerar_matriz(pedido: PedidoBordado):
                         melhor_indice = idx
             pontos_letra = pontos_letra[melhor_indice:] + pontos_letra[:melhor_indice]
 
-        # Costura a letra direto, fazendo apenas 1 ligação limpa sem pontos de ida e volta
         for idx, (px, py, cmd) in enumerate(pontos_letra):
             if letras_encontradas > 0 and idx == 0:
                 padrao_final.add_stitch_absolute(pyembroidery.STITCH, px, py)
@@ -128,6 +126,10 @@ def gerar_matriz(pedido: PedidoBordado):
 
     padrao_final.add_command(pyembroidery.END)
 
+    # Aplica rotação de 90 graus se o usuário escolheu modo Vertical
+    if pedido.rotacao == 90:
+        padrao_final.rotate(90)
+
     extensao = pedido.formato.lower().replace(".", "")
     if extensao not in ["pes", "dst", "jef", "exp", "xxx"]:
         extensao = "pes"
@@ -137,8 +139,9 @@ def gerar_matriz(pedido: PedidoBordado):
 
     pyembroidery.write(padrao_final, temp_file.name)
 
+    sufixo_rot = "_90" if pedido.rotacao == 90 else ""
     return FileResponse(
         path=temp_file.name,
-        filename=f"{texto}_{tamanho.lower()}.{extensao}",
+        filename=f"{texto}_{tamanho.lower()}{sufixo_rot}.{extensao}",
         media_type="application/octet-stream"
     )
