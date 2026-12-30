@@ -1,6 +1,7 @@
 import os
 import math
 import tempfile
+from typing import Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -18,11 +19,12 @@ app.add_middleware(
 
 class PedidoBordado(BaseModel):
     texto: str
-    fonte: str = "classica"
+    fonte: str = "classica"  # classica, cursiva, gotica, infantil, decorativa_floral
     tamanho: str = "M"
+    altura_mm: Optional[float] = None  # Altura personalizada em mm (12 a 90 mm)
     espacamento_mm: float = 2.5
     formato: str = "pes"
-    rotacao: int = 0  # 0 (Horizontal) ou 90 (Vertical)
+    rotacao: int = 0  # Rotação da escrita: 0 (Horizontal) ou 90 (Vertical)
 
 def encontrar_arquivo_letra(pasta_base, possiveis_nomes):
     for root, dirs, files in os.walk(pasta_base):
@@ -40,13 +42,40 @@ def gerar_matriz(pedido: PedidoBordado):
     if not texto:
         raise HTTPException(status_code=400, detail="Texto vazio")
 
+    # Se for Inicial Decorativa Floral, utiliza apenas a primeira letra em maiúsculo
+    if pedido.fonte == "decorativa_floral":
+        texto = texto[0].upper()
+
     pasta_raiz = os.path.dirname(__file__)
-    tamanho = pedido.tamanho.upper() if pedido.tamanho.upper() in ["P", "M", "G"] else "M"
-    
     pasta_fonte = os.path.join(pasta_raiz, pedido.fonte)
     pasta_busca = pasta_fonte if os.path.exists(pasta_fonte) else pasta_raiz
 
-    escala = 0.65 if tamanho == "P" else (1.35 if tamanho == "G" else 1.0)
+    # Define a altura alvo em milímetros (com trava de segurança entre 12 mm e 90 mm)
+    if pedido.altura_mm is not None:
+        altura_alvo_mm = max(12.0, min(90.0, float(pedido.altura_mm)))
+    else:
+        mapa_tamanhos = {"P": 20.0, "M": 35.0, "G": 55.0}
+        altura_alvo_mm = mapa_tamanhos.get(pedido.tamanho.upper(), 35.0)
+
+    # Seleciona subpasta P, M ou G se existir na fonte, ou calcula a escala proporcional pela letra base
+    perfil = "P" if altura_alvo_mm <= 25.0 else ("G" if altura_alvo_mm >= 46.0 else "M")
+    pasta_perfil = os.path.join(pasta_busca, perfil)
+    if os.path.exists(pasta_perfil):
+        pasta_busca = pasta_perfil
+
+    # Descobre a altura nativa da fonte para calcular a escala exata até altura_alvo_mm
+    altura_nativa_mm = 20.0  # Padrão base de referência
+    for ref in ["M_A.DST", "M_A.dst", "M_S.DST", "M_S.dst", "M_O.DST", "M_O.dst"]:
+        arq_ref = encontrar_arquivo_letra(pasta_busca, [ref])
+        if arq_ref:
+            padrao_ref = pyembroidery.read(arq_ref)
+            _, r_min_y, _, r_max_y = padrao_ref.bounds()
+            alt_calc = (r_max_y - r_min_y) / 10.0
+            if alt_calc > 2.0:
+                altura_nativa_mm = alt_calc
+            break
+
+    escala = altura_alvo_mm / altura_nativa_mm
 
     padrao_final = pyembroidery.EmbPattern()
     posicao_x_atual = 0.0
@@ -73,7 +102,7 @@ def gerar_matriz(pedido: PedidoBordado):
             continue
 
         padrao_letra = pyembroidery.read(caminho_letra)
-        if escala != 1.0:
+        if abs(escala - 1.0) > 0.01:
             padrao_letra.scale(escala, escala)
 
         min_x, min_y, max_x, max_y = padrao_letra.bounds()
@@ -126,7 +155,6 @@ def gerar_matriz(pedido: PedidoBordado):
 
     padrao_final.add_command(pyembroidery.END)
 
-    # Aplica rotação de 90 graus se o usuário escolheu modo Vertical
     if pedido.rotacao == 90:
         padrao_final.rotate(90)
 
@@ -140,8 +168,9 @@ def gerar_matriz(pedido: PedidoBordado):
     pyembroidery.write(padrao_final, temp_file.name)
 
     sufixo_rot = "_90" if pedido.rotacao == 90 else ""
+    alt_int = int(round(altura_alvo_mm))
     return FileResponse(
         path=temp_file.name,
-        filename=f"{texto}_{tamanho.lower()}{sufixo_rot}.{extensao}",
+        filename=f"{texto}_{alt_int}mm{sufixo_rot}.{extensao}",
         media_type="application/octet-stream"
     )
