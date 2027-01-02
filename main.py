@@ -4,7 +4,7 @@ import json
 import math
 import tempfile
 from typing import Optional
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
@@ -21,6 +21,7 @@ app.add_middleware(
     expose_headers=["X-Largura-MM", "X-Altura-MM", "X-Total-Pontos"],
 )
 
+
 class PedidoBordado(BaseModel):
     texto: str
     fonte: str = "classica"
@@ -30,6 +31,12 @@ class PedidoBordado(BaseModel):
     formato: str = "pes"
     rotacao: int = 0
     cor_hex: str = "#1E3A8A"
+
+
+@app.get("/")
+def health_check():
+    return {"status": "online", "servico": "Motor de Bordado DST/PES"}
+
 
 @app.get("/fontes")
 def listar_fontes():
@@ -65,10 +72,11 @@ def listar_fontes():
                 "nome": nome_exibicao,
                 "estilo": estilo_visual,
                 "apenas_inicial": apenas_inicial,
-                "total_caracteres": total_arquivos
+                "total_caracteres": total_arquivos,
             })
 
     return {"fontes": lista_fontes}
+
 
 MAPA_ESPECIAIS = {
     "Ç": ["M_cedilha.DST", "M_cedilha.dst", "M_C.DST", "M_C.dst"],
@@ -97,6 +105,7 @@ MAPA_ESPECIAIS = {
     "à": ["min_a_crase.DST", "min_a_crase.dst", "min_a.DST", "min_a.dst"],
 }
 
+
 def encontrar_arquivo_letra(pasta_base, possiveis_nomes):
     for root, dirs, files in os.walk(pasta_base):
         for nome in possiveis_nomes:
@@ -104,8 +113,10 @@ def encontrar_arquivo_letra(pasta_base, possiveis_nomes):
                 return os.path.join(root, nome)
     return None
 
+
 def distancia(x1, y1, x2, y2):
     return math.hypot(x2 - x1, y2 - y1)
+
 
 def montar_padrao_bordado(pedido: PedidoBordado):
     texto = pedido.texto.strip()
@@ -236,14 +247,16 @@ def montar_padrao_bordado(pedido: PedidoBordado):
 
     return padrao_final, texto, altura_alvo_mm
 
+
 def hex_para_rgb(cor_hex: str):
     cor = cor_hex.lstrip("#")
     if len(cor) != 6:
         return (30, 58, 138)
     try:
-        return tuple(int(cor[i:i+2], 16) for i in (0, 2, 4))
+        return tuple(int(cor[i:i + 2], 16) for i in (0, 2, 4))
     except ValueError:
         return (30, 58, 138)
+
 
 @app.post("/preview")
 def gerar_preview_png(pedido: PedidoBordado):
@@ -253,10 +266,7 @@ def gerar_preview_png(pedido: PedidoBordado):
     largura_mm = round((max_x - min_x) / 10.0, 1)
     altura_mm = round((max_y - min_y) / 10.0, 1)
 
-    # Escala de renderização: 10 pixels por milímetro para alta nitidez
-    px_por_unidade = 1.0  # 1 unidade pyembroidery = 0,1 mm = 1 pixel
-    margem = 16
-    img_w = max(40, int((max_x - min_x) * px_por_unidade) + margem * 2)
-    img_h = max(40, int((max_y - min_y) * px_por_unidade) + margem * 2)
-
-    img = Image.new("RGBA", (img_w, img_h), (0, 0, 0, 0))
+    # Alta resolução: 2 pixels por unidade (20 px por mm) para simular o relevo do fio
+    escala_px = 2.0
+    margem = 24
+    img_w = max(60, int((max_x - min_x) * escala_px) + margem * 2)
