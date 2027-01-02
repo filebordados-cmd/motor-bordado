@@ -29,7 +29,7 @@ class PedidoBordado(BaseModel):
 
 @app.get("/fontes")
 def listar_fontes():
-    pasta_raiz = os.path.dirname(__file__)
+    pasta_raiz = os.path.dirname(os.path.abspath(__file__))
     pastas_ignoradas = {".git", "__pycache__", ".github", "venv", "env"}
     lista_fontes = []
 
@@ -37,10 +37,9 @@ def listar_fontes():
         caminho = os.path.join(pasta_raiz, item)
         if os.path.isdir(caminho) and item not in pastas_ignoradas and not item.startswith("."):
             nome_exibicao = item.replace("_", " ").title()
-            estilo_visual = "sans"  # sans, cursiva, gotica, infantil, floral
+            estilo_visual = "sans"
             apenas_inicial = False
 
-            # Se houver um arquivo info.json dentro da pasta, lê os detalhes personalizados
             caminho_info = os.path.join(caminho, "info.json")
             if os.path.exists(caminho_info):
                 try:
@@ -52,7 +51,6 @@ def listar_fontes():
                 except Exception:
                     pass
 
-            # Conta quantos arquivos .DST existem nessa pasta
             total_arquivos = sum(
                 len([arq for arq in files if arq.lower().endswith(".dst")])
                 for _, _, files in os.walk(caminho)
@@ -111,11 +109,10 @@ def gerar_matriz(pedido: PedidoBordado):
     if not texto:
         raise HTTPException(status_code=400, detail="Texto vazio")
 
-    pasta_raiz = os.path.dirname(__file__)
+    pasta_raiz = os.path.dirname(os.path.abspath(__file__))
     pasta_fonte = os.path.join(pasta_raiz, pedido.fonte)
     pasta_busca = pasta_fonte if os.path.exists(pasta_fonte) else pasta_raiz
 
-    # Verifica se a pasta exige apenas 1 inicial (ex: letra decorativa floral)
     caminho_info = os.path.join(pasta_fonte, "info.json")
     if os.path.exists(caminho_info):
         try:
