@@ -19,12 +19,39 @@ app.add_middleware(
 
 class PedidoBordado(BaseModel):
     texto: str
-    fonte: str = "classica"  # classica, cursiva, gotica, infantil, decorativa_floral
+    fonte: str = "classica"
     tamanho: str = "M"
-    altura_mm: Optional[float] = None  # Altura personalizada em mm (12 a 90 mm)
+    altura_mm: Optional[float] = None
     espacamento_mm: float = 2.5
     formato: str = "pes"
-    rotacao: int = 0  # Rotação da escrita: 0 (Horizontal) ou 90 (Vertical)
+    rotacao: int = 0
+
+MAPA_ESPECIAIS = {
+    "Ç": ["M_cedilha.DST", "M_cedilha.dst", "M_C.DST", "M_C.dst"],
+    "ç": ["min_cedilha.DST", "min_cedilha.dst", "min_c.DST", "min_c.dst"],
+    "Á": ["M_A_agudo.DST", "M_A_agudo.dst", "M_A.DST", "M_A.dst"],
+    "á": ["min_a_agudo.DST", "min_a_agudo.dst", "min_a.DST", "min_a.dst"],
+    "É": ["M_E_agudo.DST", "M_E_agudo.dst", "M_E.DST", "M_E.dst"],
+    "é": ["min_e_agudo.DST", "min_e_agudo.dst", "min_e.DST", "min_e.dst"],
+    "Í": ["M_I_agudo.DST", "M_I_agudo.dst", "M_I.DST", "M_I.dst"],
+    "í": ["min_i_agudo.DST", "min_i_agudo.dst", "min_i.DST", "min_i.dst"],
+    "Ó": ["M_O_agudo.DST", "M_O_agudo.dst", "M_O.DST", "M_O.dst"],
+    "ó": ["min_o_agudo.DST", "min_o_agudo.dst", "min_o.DST", "min_o.dst"],
+    "Ú": ["M_U_agudo.DST", "M_U_agudo.dst", "M_U.DST", "M_U.dst"],
+    "ú": ["min_u_agudo.DST", "min_u_agudo.dst", "min_u.DST", "min_u.dst"],
+    "Ã": ["M_A_til.DST", "M_A_til.dst", "M_A.DST", "M_A.dst"],
+    "ã": ["min_a_til.DST", "min_a_til.dst", "min_a.DST", "min_a.dst"],
+    "Õ": ["M_O_til.DST", "M_O_til.dst", "M_O.DST", "M_O.dst"],
+    "õ": ["min_o_til.DST", "min_o_til.dst", "min_o.DST", "min_o.dst"],
+    "Â": ["M_A_circunflexo.DST", "M_A_circunflexo.dst", "M_A.DST", "M_A.dst"],
+    "â": ["min_a_circunflexo.DST", "min_a_circunflexo.dst", "min_a.DST", "min_a.dst"],
+    "Ê": ["M_E_circunflexo.DST", "M_E_circunflexo.dst", "M_E.DST", "M_E.dst"],
+    "ê": ["min_e_circunflexo.DST", "min_e_circunflexo.dst", "min_e.DST", "min_e.dst"],
+    "Ô": ["M_O_circunflexo.DST", "M_O_circunflexo.dst", "M_O.DST", "M_O.dst"],
+    "ô": ["min_o_circunflexo.DST", "min_o_circunflexo.dst", "min_o.DST", "min_o.dst"],
+    "À": ["M_A_crase.DST", "M_A_crase.dst", "M_A.DST", "M_A.dst"],
+    "à": ["min_a_crase.DST", "min_a_crase.dst", "min_a.DST", "min_a.dst"],
+}
 
 def encontrar_arquivo_letra(pasta_base, possiveis_nomes):
     for root, dirs, files in os.walk(pasta_base):
@@ -42,7 +69,6 @@ def gerar_matriz(pedido: PedidoBordado):
     if not texto:
         raise HTTPException(status_code=400, detail="Texto vazio")
 
-    # Se for Inicial Decorativa Floral, utiliza apenas a primeira letra em maiúsculo
     if pedido.fonte == "decorativa_floral":
         texto = texto[0].upper()
 
@@ -50,21 +76,18 @@ def gerar_matriz(pedido: PedidoBordado):
     pasta_fonte = os.path.join(pasta_raiz, pedido.fonte)
     pasta_busca = pasta_fonte if os.path.exists(pasta_fonte) else pasta_raiz
 
-    # Define a altura alvo em milímetros (com trava de segurança entre 12 mm e 90 mm)
     if pedido.altura_mm is not None:
         altura_alvo_mm = max(12.0, min(90.0, float(pedido.altura_mm)))
     else:
         mapa_tamanhos = {"P": 20.0, "M": 35.0, "G": 55.0}
         altura_alvo_mm = mapa_tamanhos.get(pedido.tamanho.upper(), 35.0)
 
-    # Seleciona subpasta P, M ou G se existir na fonte, ou calcula a escala proporcional pela letra base
     perfil = "P" if altura_alvo_mm <= 25.0 else ("G" if altura_alvo_mm >= 46.0 else "M")
     pasta_perfil = os.path.join(pasta_busca, perfil)
     if os.path.exists(pasta_perfil):
         pasta_busca = pasta_perfil
 
-    # Descobre a altura nativa da fonte para calcular a escala exata até altura_alvo_mm
-    altura_nativa_mm = 20.0  # Padrão base de referência
+    altura_nativa_mm = 20.0
     for ref in ["M_A.DST", "M_A.dst", "M_S.DST", "M_S.dst", "M_O.DST", "M_O.dst"]:
         arq_ref = encontrar_arquivo_letra(pasta_busca, [ref])
         if arq_ref:
@@ -81,7 +104,7 @@ def gerar_matriz(pedido: PedidoBordado):
     posicao_x_atual = 0.0
     espacamento = pedido.espacamento_mm * 10.0
 
-    letras_descendentes = set("gjpqyç")
+    letras_descendentes = set("gjpqyçÇ")
 
     letras_encontradas = 0
     ultimo_x = None
@@ -92,7 +115,11 @@ def gerar_matriz(pedido: PedidoBordado):
             posicao_x_atual += 150.0 * escala
             continue
 
-        if letra.isupper():
+        if letra in MAPA_ESPECIAIS:
+            possiveis_nomes = MAPA_ESPECIAIS[letra]
+        elif letra.isdigit():
+            possiveis_nomes = [f"num_{letra}.DST", f"num_{letra}.dst", f"{letra}.DST", f"{letra}.dst"]
+        elif letra.isupper():
             possiveis_nomes = [f"M_{letra}.DST", f"M_{letra}.dst", f"{letra}.DST", f"{letra}.dst"]
         else:
             possiveis_nomes = [f"min_{letra}.DST", f"min_{letra}.dst", f"m_{letra}.DST", f"m_{letra}.dst"]
@@ -113,7 +140,7 @@ def gerar_matriz(pedido: PedidoBordado):
         deslocamento_y = -max_y
 
         if letra in letras_descendentes:
-            deslocamento_y += altura_letra * 0.28
+            deslocamento_y += altura_letra * 0.22
 
         padrao_letra.translate(deslocamento_x, deslocamento_y)
 
