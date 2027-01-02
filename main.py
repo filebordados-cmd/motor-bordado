@@ -1,13 +1,15 @@
 import os
+import io
 import json
 import math
 import tempfile
 from typing import Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 import pyembroidery
+from PIL import Image, ImageDraw
 
 app = FastAPI()
 
@@ -16,6 +18,7 @@ app.add_middleware(
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Largura-MM", "X-Altura-MM", "X-Total-Pontos"],
 )
 
 class PedidoBordado(BaseModel):
@@ -26,6 +29,7 @@ class PedidoBordado(BaseModel):
     espacamento_mm: float = 2.5
     formato: str = "pes"
     rotacao: int = 0
+    cor_hex: str = "#1E3A8A"
 
 @app.get("/fontes")
 def listar_fontes():
@@ -103,8 +107,7 @@ def encontrar_arquivo_letra(pasta_base, possiveis_nomes):
 def distancia(x1, y1, x2, y2):
     return math.hypot(x2 - x1, y2 - y1)
 
-@app.post("/gerar")
-def gerar_matriz(pedido: PedidoBordado):
+def montar_padrao_bordado(pedido: PedidoBordado):
     texto = pedido.texto.strip()
     if not texto:
         raise HTTPException(status_code=400, detail="Texto vazio")
@@ -231,19 +234,29 @@ def gerar_matriz(pedido: PedidoBordado):
     if pedido.rotacao == 90:
         padrao_final.rotate(90)
 
-    extensao = pedido.formato.lower().replace(".", "")
-    if extensao not in ["pes", "dst", "jef", "exp", "xxx"]:
-        extensao = "pes"
+    return padrao_final, texto, altura_alvo_mm
 
-    temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=f".{extensao}")
-    temp_file.close()
+def hex_para_rgb(cor_hex: str):
+    cor = cor_hex.lstrip("#")
+    if len(cor) != 6:
+        return (30, 58, 138)
+    try:
+        return tuple(int(cor[i:i+2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return (30, 58, 138)
 
-    pyembroidery.write(padrao_final, temp_file.name)
+@app.post("/preview")
+def gerar_preview_png(pedido: PedidoBordado):
+    padrao_final, _, _ = montar_padrao_bordado(pedido)
+    min_x, min_y, max_x, max_y = padrao_final.bounds()
 
-    sufixo_rot = "_90" if pedido.rotacao == 90 else ""
-    alt_int = int(round(altura_alvo_mm))
-    return FileResponse(
-        path=temp_file.name,
-        filename=f"{texto}_{alt_int}mm{sufixo_rot}.{extensao}",
-        media_type="application/octet-stream"
-    )
+    largura_mm = round((max_x - min_x) / 10.0, 1)
+    altura_mm = round((max_y - min_y) / 10.0, 1)
+
+    # Escala de renderização: 10 pixels por milímetro para alta nitidez
+    px_por_unidade = 1.0  # 1 unidade pyembroidery = 0,1 mm = 1 pixel
+    margem = 16
+    img_w = max(40, int((max_x - min_x) * px_por_unidade) + margem * 2)
+    img_h = max(40, int((max_y - min_y) * px_por_unidade) + margem * 2)
+
+    img = Image.new("RGBA", (img_w, img_h), (0, 0, 0, 0))
