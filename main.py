@@ -1,4 +1,5 @@
 import os
+import json
 import math
 import tempfile
 from typing import Optional
@@ -25,6 +26,47 @@ class PedidoBordado(BaseModel):
     espacamento_mm: float = 2.5
     formato: str = "pes"
     rotacao: int = 0
+
+@app.get("/fontes")
+def listar_fontes():
+    pasta_raiz = os.path.dirname(__file__)
+    pastas_ignoradas = {".git", "__pycache__", ".github", "venv", "env"}
+    lista_fontes = []
+
+    for item in sorted(os.listdir(pasta_raiz)):
+        caminho = os.path.join(pasta_raiz, item)
+        if os.path.isdir(caminho) and item not in pastas_ignoradas and not item.startswith("."):
+            nome_exibicao = item.replace("_", " ").title()
+            estilo_visual = "sans"  # sans, cursiva, gotica, infantil, floral
+            apenas_inicial = False
+
+            # Se houver um arquivo info.json dentro da pasta, lê os detalhes personalizados
+            caminho_info = os.path.join(caminho, "info.json")
+            if os.path.exists(caminho_info):
+                try:
+                    with open(caminho_info, "r", encoding="utf-8") as f:
+                        dados = json.load(f)
+                        nome_exibicao = dados.get("nome", nome_exibicao)
+                        estilo_visual = dados.get("estilo", estilo_visual)
+                        apenas_inicial = dados.get("apenas_inicial", False)
+                except Exception:
+                    pass
+
+            # Conta quantos arquivos .DST existem nessa pasta
+            total_arquivos = sum(
+                len([arq for arq in files if arq.lower().endswith(".dst")])
+                for _, _, files in os.walk(caminho)
+            )
+
+            lista_fontes.append({
+                "id": item,
+                "nome": nome_exibicao,
+                "estilo": estilo_visual,
+                "apenas_inicial": apenas_inicial,
+                "total_caracteres": total_arquivos
+            })
+
+    return {"fontes": lista_fontes}
 
 MAPA_ESPECIAIS = {
     "Ç": ["M_cedilha.DST", "M_cedilha.dst", "M_C.DST", "M_C.dst"],
@@ -69,12 +111,19 @@ def gerar_matriz(pedido: PedidoBordado):
     if not texto:
         raise HTTPException(status_code=400, detail="Texto vazio")
 
-    if pedido.fonte == "decorativa_floral":
-        texto = texto[0].upper()
-
     pasta_raiz = os.path.dirname(__file__)
     pasta_fonte = os.path.join(pasta_raiz, pedido.fonte)
     pasta_busca = pasta_fonte if os.path.exists(pasta_fonte) else pasta_raiz
+
+    # Verifica se a pasta exige apenas 1 inicial (ex: letra decorativa floral)
+    caminho_info = os.path.join(pasta_fonte, "info.json")
+    if os.path.exists(caminho_info):
+        try:
+            with open(caminho_info, "r", encoding="utf-8") as f:
+                if json.load(f).get("apenas_inicial", False):
+                    texto = texto[0].upper()
+        except Exception:
+            pass
 
     if pedido.altura_mm is not None:
         altura_alvo_mm = max(12.0, min(90.0, float(pedido.altura_mm)))
